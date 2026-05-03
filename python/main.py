@@ -1,10 +1,22 @@
 import os
 import time
 import torch
+import random
+import numpy as np
 import argparse
 
 from model import SASRec
 from utils import *
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    # The following two lines force deterministic behavior in CuDNN
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
 
 def str2bool(s):
     if s not in {'false', 'true'}:
@@ -27,6 +39,7 @@ parser.add_argument('--device', default='cuda', type=str)
 parser.add_argument('--inference_only', default=False, type=str2bool)
 parser.add_argument('--state_dict_path', default=None, type=str)
 parser.add_argument('--norm_first', action='store_true', default=False)
+parser.add_argument('--random_seed', default=42, type=int)
 
 args = parser.parse_args()
 if not os.path.isdir(args.dataset + '_' + args.train_dir):
@@ -36,6 +49,8 @@ with open(os.path.join(args.dataset + '_' + args.train_dir, 'args.txt'), 'w') as
 f.close()
 
 if __name__ == '__main__':
+
+    set_seed(args.random_seed)
 
     u2i_index, i2u_index = build_index(args.dataset)
     
