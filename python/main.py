@@ -52,7 +52,7 @@ if __name__ == '__main__':
 
     set_seed(args.random_seed)
 
-    u2i_index, i2u_index = build_index(args.dataset)
+    #u2i_index, i2u_index = build_index(args.dataset)
     
     # global dataset
     dataset = data_partition(args.dataset)

@@ -93,35 +93,31 @@ class WarpSampler(object):
 
 
 # train/val/test data generation
-def data_partition(fname):
+def data_partition(dataset_name):
     usernum = 0
     itemnum = 0
-    User = defaultdict(list)
-    user_train = {}
-    user_valid = {}
-    user_test = {}
-    # assume user/item index starting from 1
-    f = open('data/%s.txt' % fname, 'r')
-    for line in f:
-        u, i = line.rstrip().split(' ')
-        u = int(u)
-        i = int(i)
-        usernum = max(u, usernum)
-        itemnum = max(i, itemnum)
-        User[u].append(i)
+    user_train = defaultdict(list)
+    user_valid = defaultdict(list)
+    user_test = defaultdict(list)
 
-    for user in User:
-        nfeedback = len(User[user])
-        if nfeedback < 4:                          # To be rigorous, the training set needs at least two data points to learn
-            user_train[user] = User[user]
-            user_valid[user] = []
-            user_test[user] = []
-        else:
-            user_train[user] = User[user][:-2]
-            user_valid[user] = []
-            user_valid[user].append(User[user][-2])
-            user_test[user] = []
-            user_test[user].append(User[user][-1])
+    def load_file(file_path, target_dict):
+        nonlocal usernum, itemnum
+        try:
+            with open(file_path, 'r') as f:
+                for line in f:
+                    u, i = line.rstrip().split(' ')
+                    u, i = int(u), int(i)
+                    usernum = max(u, usernum)
+                    itemnum = max(i, itemnum)
+                    target_dict[u].append(i)
+        except FileNotFoundError:
+            print(f"Warning: {file_path} not found.")
+
+    # Load your pre-made sets
+    load_file(f'data/{dataset_name}.train.txt', user_train)
+    load_file(f'data/{dataset_name}.valid.txt', user_valid)
+    load_file(f'data/{dataset_name}.test.txt', user_test)
+
     return [user_train, user_valid, user_test, usernum, itemnum]
 
 # TODO: merge evaluate functions for test and val set
@@ -133,89 +129,107 @@ def evaluate(model, dataset, args):
     HT = 0.0
     valid_user = 0.0
 
-    if usernum>10000:
+    if usernum > 10000:
         users = random.sample(range(1, usernum + 1), 10000)
     else:
         users = range(1, usernum + 1)
-    for u in users:
 
+    for u in users:
         if len(train[u]) < 1 or len(test[u]) < 1: continue
 
-        seq = np.zeros([args.maxlen], dtype=np.int32)
-        idx = args.maxlen - 1
-        seq[idx] = valid[u][0]
-        idx -= 1
-        for i in reversed(train[u]):
-            seq[idx] = i
-            idx -= 1
-            if idx == -1: break
-        rated = set(train[u])
-        rated.add(0)
-        item_idx = [test[u][0]]  # The True Item goes in index 0
+        # The context for test includes train + valid
+        base_seq = train[u] + valid[u]
 
-        # Loop through EVERY item in the dataset
-        for t in range(1, itemnum + 1):
-            if t not in rated and t != test[u][0]:
-                item_idx.append(t)
+        for target_item in test[u]:
+            seq = np.zeros([args.maxlen], dtype=np.int32)
+            idx = args.maxlen - 1
 
-        predictions = -model.predict(*[np.array(l) for l in [[u], [seq], item_idx]])
-        predictions = predictions[0] # - for 1st argsort DESC
+            for i in reversed(base_seq):
+                seq[idx] = i
+                idx -= 1
+                if idx == -1: break
 
-        rank = predictions.argsort().argsort()[0].item()
+            rated = set(base_seq)
+            rated.add(0)
+            item_idx = [target_item]  # The True Item goes in index 0
 
-        valid_user += 1
+            # Loop through EVERY item in the dataset
+            for t in range(1, itemnum + 1):
+                if t not in rated and t != target_item:
+                    item_idx.append(t)
 
-        if rank < 10:
-            NDCG += 1 / np.log2(rank + 2)
-            HT += 1
+            predictions = -model.predict(*[np.array(l) for l in [[u], [seq], item_idx]])
+            predictions = predictions[0]  # - for 1st argsort DESC
+
+            rank = predictions.argsort().argsort()[0].item()
+
+            valid_user += 1
+
+            if rank < 10:
+                NDCG += 1 / np.log2(rank + 2)
+                HT += 1
+
+            # Add target item to base sequence context for the NEXT item in test set
+            base_seq.append(target_item)
+
         if valid_user % 100 == 0:
             print('.', end="")
             sys.stdout.flush()
 
-    return NDCG / valid_user, HT / valid_user
+    # Prevent ZeroDivisionError if valid_user is 0
+    return (NDCG / valid_user, HT / valid_user) if valid_user > 0 else (0.0, 0.0)
 
 
-# evaluate on val set
 def evaluate_valid(model, dataset, args):
     [train, valid, test, usernum, itemnum] = copy.deepcopy(dataset)
 
     NDCG = 0.0
     valid_user = 0.0
     HT = 0.0
-    if usernum>10000:
+
+    if usernum > 10000:
         users = random.sample(range(1, usernum + 1), 10000)
     else:
         users = range(1, usernum + 1)
+
     for u in users:
         if len(train[u]) < 1 or len(valid[u]) < 1: continue
 
-        seq = np.zeros([args.maxlen], dtype=np.int32)
-        idx = args.maxlen - 1
-        for i in reversed(train[u]):
-            seq[idx] = i
-            idx -= 1
-            if idx == -1: break
+        # Context for valid only includes train
+        base_seq = train[u].copy()
 
-        rated = set(train[u])
-        rated.add(0)
-        item_idx = [valid[u][0]]
-        for _ in range(100):
-            t = np.random.randint(1, itemnum + 1)
-            while t in rated: t = np.random.randint(1, itemnum + 1)
-            item_idx.append(t)
+        for target_item in valid[u]:
+            seq = np.zeros([args.maxlen], dtype=np.int32)
+            idx = args.maxlen - 1
+            for i in reversed(base_seq):
+                seq[idx] = i
+                idx -= 1
+                if idx == -1: break
 
-        predictions = -model.predict(*[np.array(l) for l in [[u], [seq], item_idx]])
-        predictions = predictions[0]
+            rated = set(base_seq)
+            rated.add(0)
+            item_idx = [target_item]
 
-        rank = predictions.argsort().argsort()[0].item()
+            for _ in range(100):
+                t = np.random.randint(1, itemnum + 1)
+                while t in rated: t = np.random.randint(1, itemnum + 1)
+                item_idx.append(t)
 
-        valid_user += 1
+            predictions = -model.predict(*[np.array(l) for l in [[u], [seq], item_idx]])
+            predictions = predictions[0]
 
-        if rank < 10:
-            NDCG += 1 / np.log2(rank + 2)
-            HT += 1
+            rank = predictions.argsort().argsort()[0].item()
+
+            valid_user += 1
+
+            if rank < 10:
+                NDCG += 1 / np.log2(rank + 2)
+                HT += 1
+
+            base_seq.append(target_item)
+
         if valid_user % 100 == 0:
             print('.', end="")
             sys.stdout.flush()
 
-    return NDCG / valid_user, HT / valid_user
+    return (NDCG / valid_user, HT / valid_user) if valid_user > 0 else (0.0, 0.0)

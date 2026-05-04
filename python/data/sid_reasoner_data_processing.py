@@ -1,11 +1,16 @@
 import pandas as pd
 import ast
 
-BASE_DIR = "games"
+# Configuration
+BASE_DIR = "office"
 TRAIN_CSV = f"{BASE_DIR}/train.csv"
 VAL_CSV = f"{BASE_DIR}/valid.csv"
 TEST_CSV = f"{BASE_DIR}/test.csv"
-OUTPUT_TXT = f"{BASE_DIR}/video_games.txt"
+
+# Output files
+TRAIN_OUTPUT = f"{BASE_DIR}/{BASE_DIR}.train.txt"
+VAL_OUTPUT = f"{BASE_DIR}/{BASE_DIR}.valid.txt"
+TEST_OUTPUT = f"{BASE_DIR}/{BASE_DIR}.test.txt"
 
 USER_COL = "user_id"
 HISTORY_COL = "history_item_id"
@@ -23,22 +28,16 @@ def parse_history(val):
         return [int(x.strip()) for x in cleaned.split(',') if x.strip()]
 
 
-def reconstruct_user_sequence(user_df):
-    """
-    Reconstructs the full timeline by taking the first row's history
-    and appending all target items in order.
-    """
-    # Get the starting history from the very first interaction
+def extract_items(user_df):
     first_history = parse_history(user_df.iloc[0][HISTORY_COL])
 
-    # Get all target predictions in chronological order
     targets = user_df[TARGET_COL].tolist()
 
-    # Combine them to get the full timeline
     return first_history + targets
 
 
 def create_sasrec_dataset():
+    print("Loading CSVs...")
     try:
         df_train = pd.read_csv(TRAIN_CSV)
         df_val = pd.read_csv(VAL_CSV)
@@ -47,40 +46,49 @@ def create_sasrec_dataset():
         print(f"Error: {e}")
         return
 
-    # Concatenate to ensure the chronological flow continues from Train -> Val -> Test
-    df_all = pd.concat([df_train, df_val, df_test], ignore_index=True)
+    # 1. Build the Global Mappings across ALL sets
+    print("Building global ID maps...")
 
-    # Group by user (maintaining row order) and reconstruct timelines
-    user_sequences = df_all.groupby(USER_COL, sort=False).apply(reconstruct_user_sequence, include_groups=False)
+    # Get all unique users
+    all_users = pd.concat([df_train[USER_COL], df_val[USER_COL], df_test[USER_COL]]).unique()
+    user_map = {user_id: idx + 1 for idx, user_id in enumerate(all_users)}
 
-    # Flatten the sequences so we can find global unique items for ID mapping
-    all_items_flat = [item for seq in user_sequences for item in seq]
+    # Get all unique items (checking both targets and history arrays)
+    all_items_set = set()
+    for df in [df_train, df_val, df_test]:
+        all_items_set.update(df[TARGET_COL].unique())
+        for hist_str in df[HISTORY_COL]:
+            all_items_set.update(parse_history(hist_str))
 
-    unique_users = user_sequences.index.unique()
-    user_map = {user_id: idx + 1 for idx, user_id in enumerate(unique_users)}
+    item_map = {item_id: idx + 1 for idx, item_id in enumerate(sorted(list(all_items_set)))}
 
-    # We use a set for unique items to speed it up, then map to 1-indexed integers
-    unique_items = list(dict.fromkeys(all_items_flat))
-    item_map = {item_id: idx + 1 for idx, item_id in enumerate(unique_items)}
+    # 2. Extract and write each split to its respective file
+    print("Writing mapped sequences to separate txt files...")
 
-    # Apply mappings and write to file
-    with open(OUTPUT_TXT, 'w') as f:
-        for original_user, sequence in user_sequences.items():
-            mapped_user = user_map[original_user]
+    def write_split(df, output_path):
+        with open(output_path, 'w') as f:
+            for user, group in df.groupby(USER_COL, sort=False):
+                u_id = user_map[user]
+                seq = extract_items(group)
 
-            # Map every item in the sequence
-            for item in sequence:
-                mapped_item = item_map[item]
-                f.write(f"{mapped_user} {mapped_item}\n")
+                for item in seq:
+                    if item in item_map:
+                        f.write(f"{u_id} {item_map[item]}\n")
 
-    print(f"Generated: {OUTPUT_TXT}")
-    print(f"Total Unique Users: {len(unique_users)} | Unique Items: {len(unique_items)}")
+    write_split(df_train, TRAIN_OUTPUT)
+    write_split(df_val, VAL_OUTPUT)
+    write_split(df_test, TEST_OUTPUT)
 
-    # Save mapping files
+    print(f"\n--- SUCCESS ---")
+    print(f"Generated: \n - {TRAIN_OUTPUT}\n - {VAL_OUTPUT}\n - {TEST_OUTPUT}")
+    print(f"Total Unique Users: {len(user_map)} | Total Unique Items: {len(item_map)}")
+
+    # Save mapping files for later reference
     pd.DataFrame(list(user_map.items()), columns=['Original_ID', 'Mapped_ID']).to_csv(f"{BASE_DIR}/user_mapping.csv",
                                                                                       index=False)
     pd.DataFrame(list(item_map.items()), columns=['Original_ID', 'Mapped_ID']).to_csv(f"{BASE_DIR}/item_mapping.csv",
                                                                                       index=False)
+
 
 if __name__ == "__main__":
     create_sasrec_dataset()

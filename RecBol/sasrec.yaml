@@ -1,0 +1,31 @@
+# Data settings
+dataset: video_games # Must match the folder/file name generated above
+USER_ID_FIELD: user_id
+ITEM_ID_FIELD: item_id
+TIME_FIELD: timestamp
+load_col:
+  inter: [user_id, item_id, timestamp]
+
+# SASRec model hyperparameters (adjust as needed)
+MAX_ITEM_LIST_LENGTH: 10
+hidden_size: 64
+inner_size: 256
+num_blocks: 2
+num_heads: 2
+dropout_prob: 0.2
+loss_type: 'CE'
+train_neg_sample_args: ~
+
+# Training and evaluation settings
+epochs: 100
+train_batch_size: 2048
+eval_batch_size: 2048
+
+# Here is your 8:1:1 Sequential Split
+eval_args:
+  split: {'RS': [0.8, 0.1, 0.1]} # 80% Train, 10% Val, 10% Test
+  group_by: user                 # Apply the split to each user's sequence
+  order: TO                      # Sort by our mock timestamp before splitting
+  mode: full
+metrics: ['Recall', 'MRR', 'NDCG', 'Hit']
+topk: [5, 10]
