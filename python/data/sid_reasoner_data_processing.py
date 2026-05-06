@@ -1,11 +1,11 @@
 import pandas as pd
 import ast
 
-BASE_DIR = "games"
+BASE_DIR = "office"
 TRAIN_CSV = f"{BASE_DIR}/train.csv"
 VAL_CSV = f"{BASE_DIR}/valid.csv"
 TEST_CSV = f"{BASE_DIR}/test.csv"
-OUTPUT_TXT = f"{BASE_DIR}/video_games.txt"
+OUTPUT_TXT = f"{BASE_DIR}/office.txt"
 
 USER_COL = "user_id"
 HISTORY_COL = "history_item_id"

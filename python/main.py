@@ -25,6 +25,7 @@ def str2bool(s):
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--dataset', required=True)
+parser.add_argument('--aug_dataset', default=None, type=str)
 parser.add_argument('--train_dir', required=True)
 parser.add_argument('--batch_size', default=128, type=int)
 parser.add_argument('--lr', default=0.001, type=float)
@@ -55,7 +56,7 @@ if __name__ == '__main__':
     u2i_index, i2u_index = build_index(args.dataset)
     
     # global dataset
-    dataset = data_partition(args.dataset)
+    dataset = data_partition(args.dataset, args.aug_dataset)
 
     [user_train, user_valid, user_test, usernum, itemnum] = dataset
     # num_batch = len(user_train) // args.batch_size # tail? + ((len(user_train) % args.batch_size) != 0)
