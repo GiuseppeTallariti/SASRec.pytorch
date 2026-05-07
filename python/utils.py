@@ -124,24 +124,24 @@ def data_partition(fname, aug_fname):
             user_test[user].append(User[user][-1])
 
         # Process the Augmented Dataset (Train ONLY)
-        if aug_fname is not None:
-            f_aug = open('data/%s.txt' % aug_fname, 'r')
-            for line in f_aug:
-                u, i = line.rstrip().split(' ')
-                u = int(u)
-                i = int(i)
-                # Update global counts in case augmented data has new items/users
-                usernum = max(u, usernum)
-                itemnum = max(i, itemnum)
+    if aug_fname is not None:
+        f_aug = open('data/%s.txt' % aug_fname, 'r')
+        for line in f_aug:
+            u, i = line.rstrip().split(' ')
+            u = int(u)
+            i = int(i)
+            # Update global counts in case augmented data has new items/users
+            usernum = max(u, usernum)
+            itemnum = max(i, itemnum)
 
-                # Ensure the user exists in the train dictionary
-                if u not in user_train:
-                    user_train[u] = []
-                    user_valid[u] = []  # Initialize empty to prevent KeyErrors
-                    user_test[u] = []
+            # Ensure the user exists in the train dictionary
+            if u not in user_train:
+                user_train[u] = []
+                user_valid[u] = []  # Initialize empty to prevent KeyErrors
+                user_test[u] = []
 
-                # Append directly to training sequence
-                user_train[u].append(i)
+            # Append directly to training sequence
+            user_train[u].append(i)
 
     return [user_train, user_valid, user_test, usernum, itemnum]
 
