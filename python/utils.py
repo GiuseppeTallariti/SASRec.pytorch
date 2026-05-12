@@ -123,7 +123,7 @@ def data_partition(fname, aug_fname):
             user_test[user] = []
             user_test[user].append(User[user][-1])
 
-        # Process the Augmented Dataset (Train ONLY)
+    # Process the Augmented Dataset (Train ONLY)
     if aug_fname is not None:
         f_aug = open('data/%s.txt' % aug_fname, 'r')
         for line in f_aug:
